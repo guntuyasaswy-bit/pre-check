@@ -33,13 +33,13 @@ router.post('/', verifyToken, upload.single('file'), async (req, res) => {
       await parser.destroy();
     }
 
-    // 3. Save record to SQLite database
-    const result = await db.run(
-      'INSERT INTO notes (subject_id, user_id, file_name, file_path, file_size) VALUES (?, ?, ?, ?, ?)',
+    // 3. Save record to PostgreSQL database
+    const result = await db.query(
+      'INSERT INTO notes (subject_id, user_id, file_name, file_path, file_size) VALUES ($1, $2, $3, $4, $5) RETURNING id',
       [subject_id, req.user.userId, originalname, filePath, size]
     );
 
-    const noteId = result.lastID;
+    const noteId = result.rows[0].id;
 
     // 4. Chunk and store extracted text in ChromaDB with userId isolation
     if (extractedText && extractedText.trim().length > 0) {

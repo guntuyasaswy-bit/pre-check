@@ -12,26 +12,26 @@ router.get('/', verifyToken, async (req, res) => {
     const db = getDB();
     const { subject_id } = req.query;
 
-    let rows;
+    let result;
     if (subject_id !== undefined && String(subject_id).trim() !== '') {
-      rows = await db.all(
+      result = await db.query(
         `SELECT id, subject_id, file_name, file_size, created_at
          FROM notes
-         WHERE user_id = ? AND subject_id = ?
+         WHERE user_id = $1 AND subject_id = $2
          ORDER BY id DESC`,
         [req.user.userId, subject_id]
       );
     } else {
-      rows = await db.all(
+      result = await db.query(
         `SELECT id, subject_id, file_name, file_size, created_at
          FROM notes
-         WHERE user_id = ?
+         WHERE user_id = $1
          ORDER BY id DESC`,
         [req.user.userId]
       );
     }
 
-    return res.status(200).json({ notes: rows });
+    return res.status(200).json({ notes: result.rows });
   } catch (error) {
     console.error('GET /api/notes error:', error);
     return res.status(500).json({ error: error.message });
@@ -49,18 +49,19 @@ router.delete('/:id', verifyToken, async (req, res) => {
     const db = getDB();
 
     // 1. Fetch note first and verify it belongs to the logged-in user
-    const note = await db.get(
-      'SELECT id, file_path FROM notes WHERE id = ? AND user_id = ?',
+    const noteResult = await db.query(
+      'SELECT id, file_path FROM notes WHERE id = $1 AND user_id = $2',
       [noteId, req.user.userId]
     );
+    const note = noteResult.rows[0];
 
     if (!note) {
       return res.status(404).json({ error: 'Note not found.' });
     }
 
-    // 2. Delete the record from SQLite
-    await db.run(
-      'DELETE FROM notes WHERE id = ? AND user_id = ?',
+    // 2. Delete the record from PostgreSQL
+    await db.query(
+      'DELETE FROM notes WHERE id = $1 AND user_id = $2',
       [noteId, req.user.userId]
     );
 
@@ -73,7 +74,7 @@ router.delete('/:id', verifyToken, async (req, res) => {
     }
 
     return res.status(200).json({
-      message: 'Note deleted from SQLite and ChromaDB.',
+      message: 'Note deleted from PostgreSQL and ChromaDB.',
       deletedNoteId: noteId
     });
   } catch (error) {

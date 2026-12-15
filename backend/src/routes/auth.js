@@ -1,6 +1,6 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken'; 
+import jwt from 'jsonwebtoken';
 import { getDB } from '../db.js';
 
 const router = express.Router();
@@ -12,25 +12,34 @@ router.post('/register', async (req, res) => {
     const { name, email, password } = req.body;
     const db = getDB();
 
+    if (!email || !password) {
+      return res.status(400).json({ error: 'Email and password are required.' });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+
     // Check if user already exists
-    const existingUser = await db.get("SELECT * FROM users WHERE email = ?", [email]);
-    if (existingUser) {
-      return res.status(400).json({ error: "Email already registered." });
+    const existingResult = await db.query(
+      'SELECT id FROM users WHERE email = $1',
+      [normalizedEmail]
+    );
+    if (existingResult.rows.length > 0) {
+      return res.status(400).json({ error: 'Email already registered.' });
     }
 
     // Hash the password
     const saltRounds = 10;
     const passwordHash = await bcrypt.hash(password, saltRounds);
 
-    // Insert user into database
-    const result = await db.run(
-      "INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)",
-      [name, email, passwordHash]
+    // Insert user into PostgreSQL database
+    const insertResult = await db.query(
+      'INSERT INTO users (name, email, password_hash) VALUES ($1, $2, $3) RETURNING id',
+      [name?.trim() || 'Student', normalizedEmail, passwordHash]
     );
 
-    res.status(201).json({ 
-      message: "User registered successfully!", 
-      userId: result.lastID 
+    res.status(201).json({
+      message: 'User registered successfully!',
+      userId: insertResult.rows[0].id
     });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -43,23 +52,33 @@ router.post('/login', async (req, res) => {
     const { email, password } = req.body;
     const db = getDB();
 
+    if (!email || !password) {
+      return res.status(400).json({ error: 'Invalid email or password.' });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+
     // Find user by email
-    const user = await db.get("SELECT * FROM users WHERE email = ?", [email]);
+    const userResult = await db.query(
+      'SELECT * FROM users WHERE email = $1',
+      [normalizedEmail]
+    );
+    const user = userResult.rows[0];
     if (!user) {
-      return res.status(400).json({ error: "Invalid email or password." });
+      return res.status(400).json({ error: 'Invalid email or password.' });
     }
 
     // Compare passwords
     const isMatch = await bcrypt.compare(password, user.password_hash);
     if (!isMatch) {
-      return res.status(400).json({ error: "Invalid email or password." });
+      return res.status(400).json({ error: 'Invalid email or password.' });
     }
 
     // Generate JWT Token
     const token = jwt.sign({ userId: user.id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
 
-    res.json({ 
-      message: "Login successful!", 
+    res.json({
+      message: 'Login successful!',
       token,
       user: { id: user.id, name: user.name, email: user.email }
     });

@@ -1,6 +1,18 @@
 import { ChromaClient } from 'chromadb';
 
-const chroma = new ChromaClient({ host: 'localhost', port: 8000 });
+function createChromaClient() {
+  if (process.env.CHROMA_URL) {
+    return new ChromaClient({ path: process.env.CHROMA_URL });
+  }
+
+  const host = process.env.CHROMA_HOST || 'localhost';
+  const port = Number(process.env.CHROMA_PORT) || 8000;
+  const ssl = process.env.CHROMA_SSL === 'true';
+
+  return new ChromaClient({ host, port, ssl });
+}
+
+const chroma = createChromaClient();
 const COLLECTION_NAME = 'prepcheck_notes';
 
 async function getNotesCollection() {

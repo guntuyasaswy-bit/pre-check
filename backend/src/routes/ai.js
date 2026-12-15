@@ -43,6 +43,13 @@ async function generateWithFallback(contents, responseSchema) {
   throw lastError;
 }
 
+function parseJsonResponse(response) {
+  if (!response?.text) {
+    throw new Error('Empty response received from model.');
+  }
+  return JSON.parse(response.text);
+}
+
 const quizSchema = {
   type: Type.OBJECT,
   properties: {
@@ -125,7 +132,7 @@ ${contextBlock}
 `.trim();
 
     const response = await generateWithFallback(prompt, quizSchema);
-    const parsed = JSON.parse(response.text);
+    const parsed = parseJsonResponse(response);
 
     return res.status(200).json({
       topic: topic.trim(),
@@ -174,7 +181,7 @@ ${contextBlock}
 `.trim();
 
     const response = await generateWithFallback(prompt, studyPlanSchema);
-    const plan = JSON.parse(response.text);
+    const plan = parseJsonResponse(response);
 
     return res.status(200).json({
       topic: topic.trim(),

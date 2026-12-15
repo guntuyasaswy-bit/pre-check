@@ -1,7 +1,6 @@
 import { Component } from 'react';
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:5001/api';
-
+const API_BASE = `${import.meta.env.VITE_API_URL || 'http://localhost:5001'}/api`;
 
 class NotesManager extends Component {
   constructor(props) {
@@ -24,6 +23,12 @@ class NotesManager extends Component {
 
   componentDidMount() {
     this.fetchNotes();
+  }
+
+  componentDidUpdate(prevProps) {
+    if (prevProps.defaultSubjectId !== this.props.defaultSubjectId && this.props.defaultSubjectId) {
+      this.setState({ subjectId: this.props.defaultSubjectId });
+    }
   }
 
   getAuthToken() {
@@ -79,7 +84,7 @@ class NotesManager extends Component {
       this.setState({ error: 'Please select a PDF file first.' });
       return;
     }
-    if (!subjectId.trim()) {
+    if (!String(subjectId).trim()) {
       this.setState({ error: 'Please enter a subject_id.' });
       return;
     }
@@ -93,7 +98,7 @@ class NotesManager extends Component {
     try {
       const formData = new FormData();
       formData.append('file', file);
-      formData.append('subject_id', subjectId.trim());
+      formData.append('subject_id', String(subjectId).trim());
 
       // Do NOT set Content-Type manually with FormData; fetch sets multipart boundary
       const response = await fetch(`${API_BASE}/upload`, {
@@ -154,7 +159,7 @@ class NotesManager extends Component {
       this.setState(
         (prevState) => ({
           notes: prevState.notes.filter((note) => note.id !== noteId),
-          message: `Deleted note #${noteId} from SQLite and ChromaDB.`
+          message: `Deleted note #${noteId}.`
         }),
         () => {
           if (typeof this.props.onNoteChange === 'function') {

@@ -1,6 +1,6 @@
 import { Component } from 'react';
 
-const API_BASE_URL = 'http://localhost:5001/api/ai';
+const API_BASE_URL = `${import.meta.env.VITE_API_URL || 'http://localhost:5001'}/api/ai`;
 
 class StudyAssistant extends Component {
   constructor(props) {
@@ -21,6 +21,12 @@ class StudyAssistant extends Component {
 
       planData: null
     };
+  }
+
+  componentDidUpdate(prevProps) {
+    if (prevProps.defaultSubjectId !== this.props.defaultSubjectId && this.props.defaultSubjectId) {
+      this.setState({ subjectId: this.props.defaultSubjectId });
+    }
   }
 
   getAuthToken() {
@@ -49,12 +55,12 @@ class StudyAssistant extends Component {
       const payload = isQuiz
         ? {
             topic: topic.trim(),
-            subject_id: subjectId.trim() || undefined,
+            subject_id: String(subjectId).trim() || undefined,
             questionCount: Number(questionCount) || 5
           }
         : {
             topic: topic.trim(),
-            subject_id: subjectId.trim() || undefined,
+            subject_id: String(subjectId).trim() || undefined,
             availableMinutes: Number(availableMinutes) || 60
           };
 

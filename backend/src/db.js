@@ -87,7 +87,7 @@ export const initializeDB = async () => {
 
     console.log("Database initialized successfully with all tables!");
   } catch (e) {
-    console.log(`Database Error: ${e.message}`);
+    console.log(e);
     process.exit(1);
   }
 };

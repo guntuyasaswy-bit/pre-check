@@ -1,35 +1,30 @@
-import sqlite3 from 'sqlite3';
-import { open } from 'sqlite';
-import path from 'path';
-import { fileURLToPath } from 'url';
+import pg from 'pg';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const dbPath = path.join(__dirname, '../storage/prepcheck.db');
+const { Pool } = pg;
 
-let db = null;
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: process.env.DATABASE_URL ? { rejectUnauthorized: false } : false,
+});
 
 export const initializeDB = async () => {
   try {
-    db = await open({
-      filename: dbPath,
-      driver: sqlite3.Database
-    });
+    // Test connection
+    const client = await pool.connect();
+    client.release();
 
-    // Enable foreign keys
-    await db.run("PRAGMA foreign_keys = ON;");
-
-    // Create all relational tables
-    await db.exec(`
+    // Create all relational tables (PostgreSQL syntax)
+    await pool.query(`
       CREATE TABLE IF NOT EXISTS users (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id SERIAL PRIMARY KEY,
         name TEXT NOT NULL,
         email TEXT UNIQUE NOT NULL,
         password_hash TEXT NOT NULL,
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
 
       CREATE TABLE IF NOT EXISTS subjects (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id SERIAL PRIMARY KEY,
         user_id INTEGER NOT NULL,
         title TEXT NOT NULL,
         exam_date TEXT,
@@ -37,19 +32,19 @@ export const initializeDB = async () => {
       );
 
       CREATE TABLE IF NOT EXISTS notes (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id SERIAL PRIMARY KEY,
         subject_id INTEGER NOT NULL,
         user_id INTEGER NOT NULL,
         file_name TEXT NOT NULL,
         file_path TEXT NOT NULL,
         file_size INTEGER DEFAULT 0,
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
       );
 
       CREATE TABLE IF NOT EXISTS documents (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id SERIAL PRIMARY KEY,
         subject_id INTEGER NOT NULL,
         filename TEXT NOT NULL,
         doc_type TEXT NOT NULL,
@@ -58,7 +53,7 @@ export const initializeDB = async () => {
       );
 
       CREATE TABLE IF NOT EXISTS topics (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id SERIAL PRIMARY KEY,
         subject_id INTEGER NOT NULL,
         name TEXT NOT NULL,
         exam_weightage INTEGER DEFAULT 3,
@@ -71,21 +66,21 @@ export const initializeDB = async () => {
       );
 
       CREATE TABLE IF NOT EXISTS quiz_attempts (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id SERIAL PRIMARY KEY,
         subject_id INTEGER NOT NULL,
         overall_score REAL NOT NULL,
         total_questions INTEGER NOT NULL,
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE
       );
 
       CREATE TABLE IF NOT EXISTS revision_plans (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id SERIAL PRIMARY KEY,
         subject_id INTEGER NOT NULL,
         days INTEGER NOT NULL,
         hours_per_day REAL NOT NULL,
         schedule_json TEXT NOT NULL,
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE
       );
     `);
@@ -97,4 +92,5 @@ export const initializeDB = async () => {
   }
 };
 
-export const getDB = () => db;
+export const getDB = () => pool;
+export default pool;

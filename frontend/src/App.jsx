@@ -2,7 +2,7 @@ import { Component } from 'react';
 import NotesManager from './components/NotesManager.jsx';
 import StudyAssistant from './components/StudyAssistant.jsx';
 
-const API_BASE = 'http://localhost:5001/api';
+const API_BASE = `${import.meta.env.VITE_API_URL || 'http://localhost:5001'}/api`;
 
 class App extends Component {
   constructor(props) {

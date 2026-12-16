@@ -18,9 +18,9 @@ router.post('/register', async (req, res) => {
 
     const normalizedEmail = email.trim().toLowerCase();
 
-    // Check if user already exists
+    // Check if user already exists (case-insensitive for any pre-normalization rows)
     const existingResult = await db.query(
-      'SELECT id FROM users WHERE email = $1',
+      'SELECT id FROM users WHERE LOWER(TRIM(email)) = $1',
       [normalizedEmail]
     );
     if (existingResult.rows.length > 0) {
@@ -58,9 +58,9 @@ router.post('/login', async (req, res) => {
 
     const normalizedEmail = email.trim().toLowerCase();
 
-    // Find user by email
+    // Find user by email (case-insensitive for any pre-normalization rows)
     const userResult = await db.query(
-      'SELECT * FROM users WHERE email = $1',
+      'SELECT * FROM users WHERE LOWER(TRIM(email)) = $1',
       [normalizedEmail]
     );
     const user = userResult.rows[0];

@@ -1,4 +1,7 @@
-const rawUrl = (import.meta.env.VITE_API_URL || 'http://localhost:5001').trim().replace(/\/+$/, '');
+const rawUrl = (import.meta.env.VITE_API_URL || 'http://localhost:5001')
+  .trim()
+  .replace(/\/+$/, '')
+  .replace(/\/api$/i, '');
 
 export const API_BASE = `${rawUrl}/api`;
 

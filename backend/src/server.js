@@ -11,21 +11,30 @@ import notesRouter from './routes/notes.js';
 const app = express();
 const PORT = process.env.PORT || 5001;
 
+const envOrigins = (process.env.FRONTEND_URL || '')
+  .split(',')
+  .map((url) => url.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
 // Allow requests from your Vercel frontend (and local dev if needed)
 const allowedOrigins = [
-  process.env.FRONTEND_URL,
+  ...envOrigins,
   'http://localhost:5173',
-].filter(Boolean);
+  'http://127.0.0.1:5173',
+];
 
 app.use(
   cors({
     origin: (origin, callback) => {
       // Allow requests with no origin (e.g., mobile apps, curl, Postman)
       if (!origin) return callback(null, true);
-      if (allowedOrigins.includes(origin) || origin.endsWith('.vercel.app')) {
+      const normalizedOrigin = origin.replace(/\/+$/, '');
+      if (allowedOrigins.includes(normalizedOrigin) || normalizedOrigin.endsWith('.vercel.app')) {
         return callback(null, true);
       }
-      return callback(new Error(`CORS policy blocked origin: ${origin}`));
+      const corsError = new Error(`CORS policy blocked origin: ${origin}`);
+      corsError.status = 403;
+      return callback(corsError);
     },
     credentials: true,
   })
@@ -44,6 +53,16 @@ app.use('/api/subjects', subjectsRouter);
 app.use('/api/upload', uploadRouter);
 app.use('/api/ai', aiRouter);
 app.use('/api/notes', notesRouter);
+
+// Global JSON error handler so Express never leaks HTML error pages to fetch()
+app.use((err, req, res, next) => {
+  if (res.headersSent) {
+    return next(err);
+  }
+  console.error('Server error:', err);
+  const status = err.status || err.statusCode || 500;
+  return res.status(status).json({ error: err.message || 'Internal server error.' });
+});
 
 // Start server and initialize database
 const startServer = async () => {

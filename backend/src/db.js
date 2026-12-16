@@ -2,9 +2,16 @@ import pg from 'pg';
 
 const { Pool } = pg;
 
+const dbUrl = process.env.DATABASE_URL || '';
+const isLocalDb =
+  !dbUrl ||
+  dbUrl.includes('localhost') ||
+  dbUrl.includes('127.0.0.1') ||
+  dbUrl.includes('sslmode=disable');
+
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: { rejectUnauthorized: false },
+  ssl: isLocalDb && !dbUrl.includes('sslmode=require') ? false : { rejectUnauthorized: false },
 });
 
 export const initializeDB = async () => {
@@ -82,6 +89,18 @@ export const initializeDB = async () => {
         schedule_json TEXT NOT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS note_chunks (
+        id SERIAL PRIMARY KEY,
+        note_id INTEGER NOT NULL,
+        subject_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        chunk_index INTEGER NOT NULL,
+        content TEXT NOT NULL,
+        FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE,
+        FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
       );
     `);
 

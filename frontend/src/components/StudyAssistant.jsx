@@ -1,6 +1,7 @@
 import { Component } from 'react';
+import { API_BASE, parseJsonSafe } from '../api.js';
 
-const API_BASE_URL = `${import.meta.env.VITE_API_URL || 'http://localhost:5001'}/api/ai`;
+const API_BASE_URL = `${API_BASE}/ai`;
 
 class StudyAssistant extends Component {
   constructor(props) {
@@ -33,6 +34,16 @@ class StudyAssistant extends Component {
     return this.props.token || localStorage.getItem('token') || '';
   }
 
+  handleAuthStatus(response, data) {
+    if (response.status === 401 || response.status === 403) {
+      if (typeof this.props.onAuthError === 'function') {
+        this.props.onAuthError(data.error || 'Session expired. Please log in again.');
+      }
+      return true;
+    }
+    return false;
+  }
+
   handleGenerate = async (e) => {
     e.preventDefault();
     const { mode, topic, subjectId, questionCount, availableMinutes } = this.state;
@@ -42,6 +53,13 @@ class StudyAssistant extends Component {
       this.setState({ error: 'Please enter a topic to study.' });
       return;
     }
+
+    const trimmedSubjectId = String(subjectId).trim();
+    if (trimmedSubjectId && !/^\d+$/.test(trimmedSubjectId)) {
+      this.setState({ error: 'Subject ID must be a valid numeric ID (or leave it blank).' });
+      return;
+    }
+
     if (!authToken) {
       this.setState({ error: 'Missing JWT token. Please log in first.' });
       return;
@@ -55,12 +73,12 @@ class StudyAssistant extends Component {
       const payload = isQuiz
         ? {
             topic: topic.trim(),
-            subject_id: String(subjectId).trim() || undefined,
+            subject_id: trimmedSubjectId || undefined,
             questionCount: Number(questionCount) || 5
           }
         : {
             topic: topic.trim(),
-            subject_id: String(subjectId).trim() || undefined,
+            subject_id: trimmedSubjectId || undefined,
             availableMinutes: Number(availableMinutes) || 60
           };
 
@@ -73,7 +91,8 @@ class StudyAssistant extends Component {
         body: JSON.stringify(payload)
       });
 
-      const data = await response.json();
+      const data = await parseJsonSafe(response);
+      if (this.handleAuthStatus(response, data)) return;
 
       if (!response.ok) {
         throw new Error(data.error || 'Failed to generate AI content.');
@@ -93,7 +112,7 @@ class StudyAssistant extends Component {
         });
       }
     } catch (err) {
-      this.setState({ error: err.message });
+      this.setState({ error: err.message || 'Failed to generate AI content.' });
     } finally {
       this.setState({ loading: false });
     }
@@ -147,6 +166,7 @@ class StudyAssistant extends Component {
 
         {questions.map((q, qIndex) => {
           const chosen = selectedAnswers[qIndex];
+          const options = Array.isArray(q.options) ? q.options : [];
           return (
             <div key={qIndex} style={styles.card}>
               <p style={styles.questionText}>
@@ -154,7 +174,7 @@ class StudyAssistant extends Component {
               </p>
 
               <div style={styles.optionsList}>
-                {q.options.map((opt, optIndex) => {
+                {options.map((opt, optIndex) => {
                   const isSelected = chosen === optIndex;
                   const isCorrect = q.correctIndex === optIndex;
 
@@ -183,7 +203,7 @@ class StudyAssistant extends Component {
                 })}
               </div>
 
-              {submitted && (
+              {submitted && q.explanation && (
                 <p style={styles.explanation}>
                   <strong>Explanation:</strong> {q.explanation}
                 </p>
@@ -221,6 +241,8 @@ class StudyAssistant extends Component {
     const { planData } = this.state;
     if (!planData?.plan) return null;
 
+    const steps = Array.isArray(planData.plan.steps) ? planData.plan.steps : [];
+
     return (
       <div style={styles.resultSection}>
         <div style={styles.metaBar}>
@@ -237,16 +259,16 @@ class StudyAssistant extends Component {
           <p style={{ marginBottom: 0 }}>{planData.plan.summary}</p>
         </div>
 
-        {planData.plan.steps?.map((step) => (
-          <div key={step.stepNumber} style={styles.card}>
+        {steps.map((step, sIdx) => (
+          <div key={step.stepNumber ?? sIdx} style={styles.card}>
             <div style={styles.stepHeader}>
               <strong>
-                Step {step.stepNumber}: {step.title}
+                Step {step.stepNumber ?? sIdx + 1}: {step.title}
               </strong>
               <span style={styles.badge}>{step.estimatedMinutes} mins</span>
             </div>
             <ul style={styles.focusList}>
-              {step.focusPoints.map((point, idx) => (
+              {(step.focusPoints || []).map((point, idx) => (
                 <li key={idx}>{point}</li>
               ))}
             </ul>
@@ -346,8 +368,7 @@ class StudyAssistant extends Component {
 
         {error && <div style={styles.errorBox}>{error}</div>}
 
-        {this.renderQuizSection()}
-        {this.renderStudyPlanSection()}
+        {mode === 'quiz' ? this.renderQuizSection() : this.renderStudyPlanSection()}
       </div>
     );
   }

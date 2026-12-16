@@ -1,18 +1,26 @@
 import { Component } from 'react';
+import { API_BASE, parseJsonSafe } from './api.js';
 import NotesManager from './components/NotesManager.jsx';
 import StudyAssistant from './components/StudyAssistant.jsx';
 
-const API_BASE = `${import.meta.env.VITE_API_URL || 'http://localhost:5001'}/api`;
+function loadSavedUser() {
+  try {
+    const savedUser = localStorage.getItem('user');
+    return savedUser ? JSON.parse(savedUser) : null;
+  } catch {
+    localStorage.removeItem('user');
+    return null;
+  }
+}
 
 class App extends Component {
   constructor(props) {
     super(props);
     const savedToken = localStorage.getItem('token') || '';
-    const savedUser = localStorage.getItem('user');
 
     this.state = {
       token: savedToken,
-      user: savedUser ? JSON.parse(savedUser) : null,
+      user: loadSavedUser(),
 
       authMode: 'login', // 'login' | 'register'
       name: '',
@@ -23,10 +31,11 @@ class App extends Component {
 
       activeTab: 'notes', // 'notes' | 'assistant'
       subjects: [],
-      selectedSubjectId: '1',
+      subjectsLoading: false,
+      selectedSubjectId: '',
       newSubjectTitle: '',
-      subjectError: '',
-      notesVersion: 0
+      creatingSubject: false,
+      subjectError: ''
     };
   }
 
@@ -36,22 +45,60 @@ class App extends Component {
     }
   }
 
+  handleSessionExpired = (message) => {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    this.setState({
+      token: '',
+      user: null,
+      subjects: [],
+      selectedSubjectId: '',
+      activeTab: 'notes',
+      subjectError: '',
+      authError: message || 'Session expired. Please log in again.'
+    });
+  };
+
   fetchSubjects = async (authToken = this.state.token) => {
     if (!authToken) return;
+    this.setState({ subjectsLoading: true, subjectError: '' });
     try {
       const res = await fetch(`${API_BASE}/subjects`, {
         headers: { Authorization: `Bearer ${authToken}` }
       });
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.subjects)) {
-        const firstId = data.subjects[0]?.id ? String(data.subjects[0].id) : '1';
-        this.setState((prev) => ({
-          subjects: data.subjects,
-          selectedSubjectId: prev.selectedSubjectId || firstId
-        }));
+      const data = await parseJsonSafe(res);
+
+      if (res.status === 401 || res.status === 403) {
+        this.handleSessionExpired(data.error || 'Session expired. Please log in again.');
+        return;
       }
-    } catch {
-      // Keep default subject ID if subjects route is empty or unreachable
+
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to load subjects.');
+      }
+
+      const list = Array.isArray(data)
+        ? data
+        : Array.isArray(data.subjects)
+          ? data.subjects
+          : [];
+
+      this.setState((prev) => {
+        const hasSelected = list.some((s) => String(s.id) === String(prev.selectedSubjectId));
+        const nextSelectedId = hasSelected
+          ? String(prev.selectedSubjectId)
+          : list[0]?.id
+            ? String(list[0].id)
+            : '';
+        return {
+          subjects: list,
+          selectedSubjectId: nextSelectedId
+        };
+      });
+    } catch (err) {
+      this.setState({ subjectError: err.message || 'Unable to load subjects.' });
+    } finally {
+      this.setState({ subjectsLoading: false });
     }
   };
 
@@ -78,7 +125,7 @@ class App extends Component {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
       });
-      const data = await res.json();
+      const data = await parseJsonSafe(res);
 
       if (!res.ok) {
         throw new Error(data.error || 'Authentication failed.');
@@ -91,7 +138,7 @@ class App extends Component {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: email.trim(), password })
         });
-        const loginData = await loginRes.json();
+        const loginData = await parseJsonSafe(loginRes);
         if (!loginRes.ok) {
           throw new Error(loginData.error || 'Registered, but login failed.');
         }
@@ -100,7 +147,7 @@ class App extends Component {
         this.saveSession(data.token, data.user || { email: email.trim() });
       }
     } catch (err) {
-      this.setState({ authError: err.message });
+      this.setState({ authError: err.message || 'Unable to connect to the server.' });
     } finally {
       this.setState({ authLoading: false });
     }
@@ -112,7 +159,7 @@ class App extends Component {
       localStorage.setItem('user', JSON.stringify(user));
     }
     this.setState(
-      { token, user, authError: '', password: '' },
+      { token, user, authError: '', password: '', subjectError: '' },
       () => this.fetchSubjects(token)
     );
   }
@@ -124,16 +171,28 @@ class App extends Component {
       token: '',
       user: null,
       subjects: [],
+      selectedSubjectId: '',
+      newSubjectTitle: '',
+      subjectError: '',
+      authError: '',
+      name: '',
+      email: '',
+      password: '',
       activeTab: 'notes'
     });
   };
 
   handleCreateSubject = async (e) => {
     e.preventDefault();
-    const { newSubjectTitle, token } = this.state;
-    if (!newSubjectTitle.trim() || !token) return;
+    const { newSubjectTitle, token, creatingSubject } = this.state;
+    if (creatingSubject || !token) return;
 
-    this.setState({ subjectError: '' });
+    if (!newSubjectTitle.trim()) {
+      this.setState({ subjectError: 'Please enter a subject title.' });
+      return;
+    }
+
+    this.setState({ creatingSubject: true, subjectError: '' });
     try {
       const res = await fetch(`${API_BASE}/subjects`, {
         method: 'POST',
@@ -143,11 +202,18 @@ class App extends Component {
         },
         body: JSON.stringify({ title: newSubjectTitle.trim() })
       });
-      const data = await res.json();
+      const data = await parseJsonSafe(res);
+
+      if (res.status === 401 || res.status === 403) {
+        this.handleSessionExpired(data.error || 'Session expired. Please log in again.');
+        return;
+      }
+
       if (!res.ok) {
         throw new Error(data.error || 'Could not create subject.');
       }
-      const createdId = String(data.subjectId || '');
+
+      const createdId = String(data.subjectId || data.subject?.id || '');
       this.setState(
         (prev) => ({
           newSubjectTitle: '',
@@ -156,7 +222,9 @@ class App extends Component {
         () => this.fetchSubjects(token)
       );
     } catch (err) {
-      this.setState({ subjectError: err.message });
+      this.setState({ subjectError: err.message || 'Could not create subject.' });
+    } finally {
+      this.setState({ creatingSubject: false });
     }
   };
 
@@ -247,10 +315,11 @@ class App extends Component {
       user,
       activeTab,
       subjects,
+      subjectsLoading,
       selectedSubjectId,
       newSubjectTitle,
-      subjectError,
-      notesVersion
+      creatingSubject,
+      subjectError
     } = this.state;
 
     if (!token) {
@@ -267,7 +336,7 @@ class App extends Component {
             </span>
           </div>
 
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
             <button
               type="button"
               onClick={() => this.setState({ activeTab: 'notes' })}
@@ -290,10 +359,11 @@ class App extends Component {
 
         <div style={styles.subjectBar}>
           <div style={styles.field}>
-            <label style={styles.label}>Active Subject ID</label>
+            <label style={styles.label}>Active Subject</label>
             <select
               value={selectedSubjectId}
               onChange={(e) => this.setState({ selectedSubjectId: e.target.value })}
+              disabled={subjectsLoading && subjects.length === 0}
               style={styles.input}
             >
               {subjects.length > 0 ? (
@@ -303,7 +373,9 @@ class App extends Component {
                   </option>
                 ))
               ) : (
-                <option value="1">#1 — Default Subject</option>
+                <option value="">
+                  {subjectsLoading ? 'Loading subjects...' : 'No subjects yet'}
+                </option>
               )}
             </select>
           </div>
@@ -313,11 +385,11 @@ class App extends Component {
               type="text"
               placeholder="New subject title..."
               value={newSubjectTitle}
-              onChange={(e) => this.setState({ newSubjectTitle: e.target.value })}
+              onChange={(e) => this.setState({ newSubjectTitle: e.target.value, subjectError: '' })}
               style={styles.input}
             />
-            <button type="submit" style={styles.secondaryBtn}>
-              + Add Subject
+            <button type="submit" disabled={creatingSubject} style={styles.secondaryBtn}>
+              {creatingSubject ? 'Adding...' : '+ Add Subject'}
             </button>
           </form>
           {subjectError && <span style={styles.errorText}>{subjectError}</span>}
@@ -325,16 +397,17 @@ class App extends Component {
 
         {activeTab === 'notes' ? (
           <NotesManager
-            key={`notes-${selectedSubjectId}-${notesVersion}`}
+            key={`notes-${selectedSubjectId}`}
             token={token}
             defaultSubjectId={selectedSubjectId}
-            onNoteChange={() => this.setState((s) => ({ notesVersion: s.notesVersion + 1 }))}
+            onAuthError={this.handleSessionExpired}
           />
         ) : (
           <StudyAssistant
             key={`ai-${selectedSubjectId}`}
             token={token}
             defaultSubjectId={selectedSubjectId}
+            onAuthError={this.handleSessionExpired}
           />
         )}
       </div>

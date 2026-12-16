@@ -14,12 +14,17 @@ router.get('/', verifyToken, async (req, res) => {
 
     let result;
     if (subject_id !== undefined && String(subject_id).trim() !== '') {
+      const parsedSubjectId = Number(subject_id);
+      if (!Number.isInteger(parsedSubjectId) || parsedSubjectId <= 0) {
+        return res.status(400).json({ error: 'subject_id filter must be a valid numeric ID.' });
+      }
+
       result = await db.query(
         `SELECT id, subject_id, file_name, file_size, created_at
          FROM notes
          WHERE user_id = $1 AND subject_id = $2
          ORDER BY id DESC`,
-        [req.user.userId, subject_id]
+        [req.user.userId, parsedSubjectId]
       );
     } else {
       result = await db.query(
@@ -59,22 +64,26 @@ router.delete('/:id', verifyToken, async (req, res) => {
       return res.status(404).json({ error: 'Note not found.' });
     }
 
-    // 2. Delete the record from PostgreSQL
+    // 2. Delete the record from PostgreSQL (cascades to note_chunks)
     await db.query(
       'DELETE FROM notes WHERE id = $1 AND user_id = $2',
       [noteId, req.user.userId]
     );
 
-    // 3. Delete all indexed chunks for this note from ChromaDB
+    // 3. Delete all indexed chunks for this note from PostgreSQL & ChromaDB
     await deleteNoteFromChroma(noteId);
 
     // 4. Remove the uploaded file from disk if present
-    if (note.file_path && fs.existsSync(note.file_path)) {
-      fs.unlinkSync(note.file_path);
+    try {
+      if (note.file_path && fs.existsSync(note.file_path)) {
+        fs.unlinkSync(note.file_path);
+      }
+    } catch (unlinkErr) {
+      console.warn('Could not delete file from disk:', unlinkErr.message);
     }
 
     return res.status(200).json({
-      message: 'Note deleted from PostgreSQL and ChromaDB.',
+      message: 'Note deleted successfully.',
       deletedNoteId: noteId
     });
   } catch (error) {

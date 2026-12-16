@@ -1,6 +1,5 @@
 import { Component } from 'react';
-
-const API_BASE = `${import.meta.env.VITE_API_URL || 'http://localhost:5001'}/api`;
+import { API_BASE, parseJsonSafe } from '../api.js';
 
 class NotesManager extends Component {
   constructor(props) {
@@ -8,7 +7,7 @@ class NotesManager extends Component {
     this.state = {
       file: null,
       fileInputKey: 0,
-      subjectId: props.defaultSubjectId || '1',
+      subjectId: props.defaultSubjectId || '',
       filterSubjectId: '',
 
       notes: [],
@@ -35,17 +34,35 @@ class NotesManager extends Component {
     return this.props.token || localStorage.getItem('token') || '';
   }
 
-  fetchNotes = async () => {
+  handleAuthStatus(response, data) {
+    if (response.status === 401 || response.status === 403) {
+      if (typeof this.props.onAuthError === 'function') {
+        this.props.onAuthError(data.error || 'Session expired. Please log in again.');
+      }
+      return true;
+    }
+    return false;
+  }
+
+  fetchNotes = async (overrideFilter) => {
     const authToken = this.getAuthToken();
     if (!authToken) {
       this.setState({ error: 'Missing JWT token. Please log in first.' });
       return;
     }
 
+    const filterValue =
+      overrideFilter !== undefined ? overrideFilter : this.state.filterSubjectId;
+    const trimmedFilter = String(filterValue).trim();
+
+    if (trimmedFilter && !/^\d+$/.test(trimmedFilter)) {
+      this.setState({ error: 'Filter subject_id must be a valid numeric ID.' });
+      return;
+    }
+
     this.setState({ loadingNotes: true, error: '' });
 
     try {
-      const trimmedFilter = this.state.filterSubjectId.trim();
       const query = trimmedFilter
         ? `?subject_id=${encodeURIComponent(trimmedFilter)}`
         : '';
@@ -57,21 +74,45 @@ class NotesManager extends Component {
         }
       });
 
-      const data = await response.json();
+      const data = await parseJsonSafe(response);
+      if (this.handleAuthStatus(response, data)) return;
+
       if (!response.ok) {
         throw new Error(data.error || 'Failed to load notes.');
       }
 
       this.setState({ notes: data.notes || [] });
     } catch (err) {
-      this.setState({ error: err.message });
+      this.setState({ error: err.message || 'Failed to load notes.' });
     } finally {
       this.setState({ loadingNotes: false });
     }
   };
 
+  handleFilterSubmit = (e) => {
+    e.preventDefault();
+    this.fetchNotes();
+  };
+
+  handleClearFilter = () => {
+    this.setState({ filterSubjectId: '' }, () => this.fetchNotes(''));
+  };
+
   handleFileChange = (e) => {
     const selectedFile = e.target.files?.[0] || null;
+    if (
+      selectedFile &&
+      selectedFile.type !== 'application/pdf' &&
+      !selectedFile.name.toLowerCase().endsWith('.pdf')
+    ) {
+      this.setState((prev) => ({
+        file: null,
+        fileInputKey: prev.fileInputKey + 1,
+        error: 'Please select a valid PDF file.',
+        message: ''
+      }));
+      return;
+    }
     this.setState({ file: selectedFile, error: '', message: '' });
   };
 
@@ -79,13 +120,14 @@ class NotesManager extends Component {
     e.preventDefault();
     const { file, subjectId } = this.state;
     const authToken = this.getAuthToken();
+    const trimmedSubjectId = String(subjectId).trim();
 
     if (!file) {
       this.setState({ error: 'Please select a PDF file first.' });
       return;
     }
-    if (!String(subjectId).trim()) {
-      this.setState({ error: 'Please enter a subject_id.' });
+    if (!trimmedSubjectId || !/^\d+$/.test(trimmedSubjectId)) {
+      this.setState({ error: 'Please enter a valid numeric Subject ID (create a subject first if needed).' });
       return;
     }
     if (!authToken) {
@@ -98,7 +140,7 @@ class NotesManager extends Component {
     try {
       const formData = new FormData();
       formData.append('file', file);
-      formData.append('subject_id', String(subjectId).trim());
+      formData.append('subject_id', trimmedSubjectId);
 
       // Do NOT set Content-Type manually with FormData; fetch sets multipart boundary
       const response = await fetch(`${API_BASE}/upload`, {
@@ -109,7 +151,9 @@ class NotesManager extends Component {
         body: formData
       });
 
-      const data = await response.json();
+      const data = await parseJsonSafe(response);
+      if (this.handleAuthStatus(response, data)) return;
+
       if (!response.ok) {
         throw new Error(data.error || 'Failed to upload PDF.');
       }
@@ -128,7 +172,7 @@ class NotesManager extends Component {
         }
       );
     } catch (err) {
-      this.setState({ error: err.message });
+      this.setState({ error: err.message || 'Failed to upload PDF.' });
     } finally {
       this.setState({ uploading: false });
     }
@@ -151,7 +195,9 @@ class NotesManager extends Component {
         }
       });
 
-      const data = await response.json();
+      const data = await parseJsonSafe(response);
+      if (this.handleAuthStatus(response, data)) return;
+
       if (!response.ok) {
         throw new Error(data.error || 'Failed to delete note.');
       }
@@ -168,7 +214,7 @@ class NotesManager extends Component {
         }
       );
     } catch (err) {
-      this.setState({ error: err.message });
+      this.setState({ error: err.message || 'Failed to delete note.' });
     } finally {
       this.setState({ deletingId: null });
     }
@@ -233,7 +279,7 @@ class NotesManager extends Component {
         {error && <div style={styles.errorBox}>{error}</div>}
 
         {/* Filter & Refresh Bar */}
-        <div style={styles.filterBar}>
+        <form onSubmit={this.handleFilterSubmit} style={styles.filterBar}>
           <input
             type="text"
             placeholder="Filter by subject_id (optional)"
@@ -242,14 +288,23 @@ class NotesManager extends Component {
             style={{ ...styles.input, maxWidth: '220px' }}
           />
           <button
-            type="button"
-            onClick={this.fetchNotes}
+            type="submit"
             disabled={loadingNotes}
             style={styles.secondaryBtn}
           >
             {loadingNotes ? 'Loading...' : 'Refresh Notes'}
           </button>
-        </div>
+          {filterSubjectId.trim() !== '' && (
+            <button
+              type="button"
+              onClick={this.handleClearFilter}
+              disabled={loadingNotes}
+              style={styles.secondaryBtn}
+            >
+              Clear
+            </button>
+          )}
+        </form>
 
         {/* Notes List */}
         {loadingNotes && notes.length === 0 ? (
@@ -260,7 +315,7 @@ class NotesManager extends Component {
           <div style={styles.list}>
             {notes.map((note) => (
               <div key={note.id} style={styles.card}>
-                <div>
+                <div style={{ minWidth: 0, flex: 1 }}>
                   <div style={styles.fileName}>{note.file_name}</div>
                   <div style={styles.meta}>
                     ID: #{note.id} · Subject: {note.subject_id} · Size:{' '}
@@ -350,10 +405,12 @@ const styles = {
     background: '#fef2f2',
     color: '#b91c1c',
     fontWeight: 600,
-    cursor: 'pointer'
+    cursor: 'pointer',
+    flexShrink: 0
   },
   filterBar: {
     display: 'flex',
+    flexWrap: 'wrap',
     gap: '10px',
     marginTop: '18px',
     marginBottom: '12px',
@@ -368,6 +425,7 @@ const styles = {
     display: 'flex',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: '12px',
     padding: '12px 14px',
     border: '1px solid #e5e7eb',
     borderRadius: '8px',
@@ -375,7 +433,8 @@ const styles = {
   },
   fileName: {
     fontWeight: 600,
-    fontSize: '15px'
+    fontSize: '15px',
+    wordBreak: 'break-word'
   },
   meta: {
     fontSize: '12px',

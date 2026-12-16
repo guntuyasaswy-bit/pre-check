@@ -9,10 +9,10 @@ const JWT_SECRET = process.env.JWT_SECRET || 'prepcheck_super_secret_key';
 // 1. REGISTER ROUTE
 router.post('/register', async (req, res) => {
   try {
-    const { name, email, password } = req.body;
+    const { name, email, password } = req.body || {};
     const db = getDB();
 
-    if (!email || !password) {
+    if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
       return res.status(400).json({ error: 'Email and password are required.' });
     }
 
@@ -49,10 +49,10 @@ router.post('/register', async (req, res) => {
 // 2. LOGIN ROUTE
 router.post('/login', async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password } = req.body || {};
     const db = getDB();
 
-    if (!email || !password) {
+    if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
       return res.status(400).json({ error: 'Invalid email or password.' });
     }
 

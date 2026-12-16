@@ -5,10 +5,20 @@ const COLLECTION_NAME = 'prepcheck_notes';
 let chromaClient = null;
 
 function shouldUseChroma() {
-  if (process.env.CHROMA_URL || process.env.CHROMA_HOST) {
+  const isProd = Boolean(process.env.RENDER || process.env.NODE_ENV === 'production');
+  if (process.env.CHROMA_URL) {
+    if (isProd && (process.env.CHROMA_URL.includes('localhost') || process.env.CHROMA_URL.includes('127.0.0.1'))) {
+      return false;
+    }
     return true;
   }
-  return !process.env.RENDER && process.env.NODE_ENV !== 'production';
+  if (process.env.CHROMA_HOST) {
+    if (isProd && (process.env.CHROMA_HOST === 'localhost' || process.env.CHROMA_HOST === '127.0.0.1')) {
+      return false;
+    }
+    return true;
+  }
+  return !isProd;
 }
 
 function getChromaClient() {

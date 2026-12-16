@@ -1,14 +1,14 @@
 import { Component } from 'react';
-import { API_BASE, parseJsonSafe } from './api.js';
+import { API_BASE, parseJsonSafe, safeStorage } from './api.js';
 import NotesManager from './components/NotesManager.jsx';
 import StudyAssistant from './components/StudyAssistant.jsx';
 
 function loadSavedUser() {
   try {
-    const savedUser = localStorage.getItem('user');
+    const savedUser = safeStorage.getItem('user');
     return savedUser ? JSON.parse(savedUser) : null;
   } catch {
-    localStorage.removeItem('user');
+    safeStorage.removeItem('user');
     return null;
   }
 }
@@ -16,7 +16,7 @@ function loadSavedUser() {
 class App extends Component {
   constructor(props) {
     super(props);
-    const savedToken = localStorage.getItem('token') || '';
+    const savedToken = safeStorage.getItem('token') || '';
 
     this.state = {
       token: savedToken,
@@ -46,8 +46,8 @@ class App extends Component {
   }
 
   handleSessionExpired = (message) => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
+    safeStorage.removeItem('token');
+    safeStorage.removeItem('user');
     this.setState({
       token: '',
       user: null,
@@ -154,9 +154,9 @@ class App extends Component {
   };
 
   saveSession(token, user) {
-    localStorage.setItem('token', token);
+    safeStorage.setItem('token', token);
     if (user) {
-      localStorage.setItem('user', JSON.stringify(user));
+      safeStorage.setItem('user', JSON.stringify(user));
     }
     this.setState(
       { token, user, authError: '', password: '', subjectError: '' },
@@ -165,8 +165,8 @@ class App extends Component {
   }
 
   handleLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
+    safeStorage.removeItem('token');
+    safeStorage.removeItem('user');
     this.setState({
       token: '',
       user: null,

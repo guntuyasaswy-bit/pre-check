@@ -1,5 +1,5 @@
 import { Component } from 'react';
-import { API_BASE, parseJsonSafe } from '../api.js';
+import { API_BASE, parseJsonSafe, safeStorage } from '../api.js';
 
 const API_BASE_URL = `${API_BASE}/ai`;
 
@@ -31,7 +31,7 @@ class StudyAssistant extends Component {
   }
 
   getAuthToken() {
-    return this.props.token || localStorage.getItem('token') || '';
+    return this.props.token || safeStorage.getItem('token') || '';
   }
 
   handleAuthStatus(response, data) {
